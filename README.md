@@ -8,6 +8,7 @@
 - **数据来源**：Kaggle 公开数据集 [eCommerce behavior data from multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store)（作者 Michael Kechinov / REES46 Marketing Platform，CC BY 4.0），取其中 `2019-Oct.csv`（真实电商 2019 年 10 月全月行为日志，约 4,240 万行）按固定步长系统抽样 **50 万条**。
 - **核心技术**：Python + Pandas + NumPy + Plotly + Streamlit，纯 Python 栈，无数据库、无前端构建、无 Docker 依赖。
 - **可复现性**：抽样后的 50 万条数据已随项目附带（`data/user_behavior.csv`），按固定步长从原始数据确定性抽取；任何人运行得到的指标与报告完全一致，杜绝"报告与代码不一致"。
+- **双分析模式**：左侧可切换「内置电商行为数据」（真实数据集 + RFM / 漏斗 / 留存全套业务分析）与「自定义上传数据」（上传自己的 Excel / CSV / Word / PDF 即时分析），兼顾固定可复现演示与通用数据探索。
 
 ## 二、功能清单
 
@@ -23,6 +24,17 @@
 **交互筛选**：侧边栏支持按**商品品类**与**时间范围**交互筛选，所有指标实时联动重算；提供「重置筛选」一键恢复全量，兼容只选单日（仅统计该日），筛选生效时顶部显示联动提示，空结果时给出友好提示。
 
 **界面设计**：统一浅色主题与配色，顶部渐变 Banner、页脚数据来源说明，KPI 指标卡与洞察卡采用卡片化样式，所有图表字体、背景与配色风格一致。
+
+### 自定义上传数据模式
+
+左侧选择「自定义上传数据」即可进入通用分析模式，支持上传自己的文件（单文件 ≤ 50MB，仅在本地浏览器会话中解析，不上传服务器）：
+
+| 文件类型 | 支持格式 | 分析内容 | 导出 |
+|---|---|---|---|
+| 表格数据 | `.xlsx` / `.xls` / `.csv`（Excel 多工作表可选，CSV 自动兼容 UTF-8 / GBK 编码） | 行数/字段数/缺失率/重复行概览、字段类型推断、逐列质量报告、数值列描述性统计、单列分布图（数值分箱 / 类别计数）、数值列相关性热力图、前 100 行预览；若检测到电商日志字段则提示可切换内置模式 | 解析后 CSV、多 Sheet Excel 分析报告 |
+| 文档数据 | `.docx` / `.pdf` | Word 段落与内嵌表格提取、PDF 分页文本提取；页数/段落数、字符数、中英文词数、非空行数统计，基于 jieba 分词的中文/英文高频词 Top20 图表与明细、文本预览 | 提取文本 TXT、高频词 CSV、Excel 分析报告 |
+
+若上传的数据含 `user_id / event_time / event_type / price` 等电商行为日志核心字段，可按提示将其保存为 `data/user_behavior.csv` 后重启，即可复用内置模式的 RFM、漏斗与留存分析。
 
 ## 三、部署与运行（老师快速检查）
 
@@ -56,7 +68,7 @@ python data/download_real_data.py   # 可选：联网从 Kaggle 原始数据集�
 清洗后数据保存在 `data/user_behavior_cleaned.csv`，可直接抽查。
 
 ### 运行验证
-本项目已通过 Streamlit 官方 `AppTest` 端到端测试：基于真实抽样数据，6 个标签页、11 个指标卡、7 张数据表、8 个 CSV 下载按钮全部正常渲染，0 异常；并覆盖默认、单品类筛选、重置筛选、单日筛选、空筛选、Excel 导出等 6 类交互场景，均 0 异常。
+本项目已通过 Streamlit 官方 `AppTest` 端到端测试：基于真实抽样数据，6 个标签页、11 个指标卡、7 张数据表、8 个 CSV 下载按钮全部正常渲染，0 异常；并覆盖默认、单品类筛选、重置筛选、单日筛选、空筛选、Excel 导出等 6 类交互场景，以及「自定义上传数据」模式下 Excel / CSV / Word / PDF 四类文件的解析、统计、图表与导出，均 0 异常。
 
 ## 四、目录结构
 
@@ -75,7 +87,8 @@ ecommerce-behavior-analysis/
 └── analysis/
     ├── __init__.py
     ├── clean.py                  # 清洗规则与质量报告
-    └── metrics.py                # KPI / 漏斗 / RFM / 留存 / 品类 / 时段 / 复购 / 品牌与商品 Top10
+    ├── metrics.py                # KPI / 漏斗 / RFM / 留存 / 品类 / 时段 / 复购 / 品牌与商品 Top10
+    └── upload.py                 # 自定义上传解析：Excel/CSV 表格分析与 Word/PDF 文本分析
 ```
 
 ## 五、数据清洗规则
@@ -113,8 +126,8 @@ ecommerce-behavior-analysis/
 | 项目 | 说明 |
 |---|---|
 | 使用的 AI 工具 | WorkBuddy（内置大模型） |
-| 辅助环节 | 选题构思、方案设计、代码编写、调试排错、README 与报告框架撰写 |
-| 具体用途 | ① 结合课程评分导向收敛选题与系统方案；② 生成数据下载/抽样/清洗/指标/看板各模块代码；③ 借助 `AppTest` 定位并修复导入路径与编码问题；④ 整理部署说明与业务结论 |
+| 辅助环节 | 选题构思、方案设计、代码编写、调试排错、自定义上传功能扩展、README 与报告框架撰写 |
+| 具体用途 | ① 结合课程评分导向收敛选题与系统方案；② 生成数据下载/抽样/清洗/指标/看板/多格式上传解析各模块代码；③ 借助 `AppTest` 定位并修复导入路径、编码与交互边界问题；④ 整理部署说明与业务结论 |
 | 占比程度 | 代码骨架与环境配置辅助程度较高（约 60%~70%）；业务指标定义、分群规则、结果解读与最终核验由本人理解、验证与整合 |
 | 核心工作 | 本人已逐模块理解数据抽样与字段映射逻辑、清洗规则、RFM 分位数打分与留存队列口径，并独立运行验证全部指标与看板，确保能清晰解释其原理与业务含义 |
 
@@ -129,4 +142,4 @@ ecommerce-behavior-analysis/
 
 ## 九、技术栈
 
-Python 3.9+ · Pandas · NumPy · Plotly · Streamlit · requests · openpyxl
+Python 3.9+ · Pandas · NumPy · Plotly · Streamlit · requests · openpyxl · python-docx · pypdf · jieba · xlrd

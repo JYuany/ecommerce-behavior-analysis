@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 from data.generate_data import generate, OUTPUT_PATH
 from analysis.clean import run as clean_run, CLEANED_PATH
 from analysis import metrics as M
+from analysis import upload as U
 
 st.set_page_config(
     page_title="电商用户行为分析看板",
@@ -97,6 +98,206 @@ st.markdown(
 )
 
 
+# ---------------- 自定义数据上传分析（独立模式） ----------------
+
+def _render_table_upload(res: dict):
+    """渲染结构化表格（Excel / CSV）的分析结果。"""
+    data = res["df"]
+    s = U.table_summary(data)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("数据行数", f"{s['数据行数']:,}")
+    c2.metric("字段数", f"{s['字段数']:,}")
+    c3.metric("整体缺失率", f"{s['整体缺失率%']:.2f}%")
+    c4.metric("完全重复行", f"{s['完全重复行数']:,}")
+
+    if U.detect_ecommerce_schema(data):
+        st.success(
+            "检测到上传数据包含电商行为日志的核心字段（user_id / event_time / event_type / price 等），"
+            "可在左侧切换回「内置电商行为数据」模式查看 RFM、漏斗与留存分析；"
+            "若希望用上传数据替换内置数据集，可将其保存为 data/user_behavior.csv 后重启。"
+        )
+
+    st.subheader("字段质量报告")
+    st.dataframe(U.table_quality(data), width="stretch", hide_index=True)
+
+    desc = U.numeric_describe(data)
+    if not desc.empty:
+        st.subheader("数值列描述性统计")
+        st.dataframe(desc, width="stretch", hide_index=True)
+
+    st.subheader("单列分布")
+    col_pick = st.selectbox("选择要查看分布的列", list(data.columns), key="upload_dist_col")
+    dist = U.column_distribution(data, col_pick)
+    if not dist.empty:
+        x_col, y_col = dist.columns[0], dist.columns[1]
+        fig = px.bar(dist, x=x_col, y=y_col, color=y_col, color_continuous_scale=COLOR_SCALE, text=y_col)
+        fig.update_traces(textposition="outside")
+        fig.update_layout(xaxis_title="", yaxis_title="数量", coloraxis_showscale=False)
+        st.plotly_chart(apply_chart_style(fig, 340, margin=dict(t=20, l=40, r=20, b=60)), width="stretch")
+    else:
+        st.info("该列暂无法生成分布图。")
+
+    corr = U.correlation_matrix(data)
+    if not corr.empty:
+        st.subheader("数值列相关性热力图")
+        fig = px.imshow(corr, text_auto=".2f", aspect="auto", color_continuous_scale=COLOR_SCALE)
+        st.plotly_chart(apply_chart_style(fig, 380, margin=dict(t=20, l=20, r=20, b=20)), width="stretch")
+
+    st.subheader("数据预览（前 100 行）")
+    st.dataframe(data.head(100), width="stretch", hide_index=True)
+
+    st.subheader("导出上传数据分析结果")
+    e1, e2 = st.columns(2)
+    with e1:
+        st.download_button(
+            "⬇ 导出解析数据（CSV）",
+            data=data.to_csv(index=False, encoding="utf-8-sig"),
+            file_name=f"{Path(res['filename']).stem}_parsed.csv",
+            mime="text/csv",
+        )
+    with e2:
+        st.download_button(
+            "⬇ 导出分析报告（Excel 多 Sheet）",
+            data=U.build_excel_report(data, None, res["filename"]),
+            file_name=f"{Path(res['filename']).stem}_analysis.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+
+def _render_document_upload(res: dict):
+    """渲染 Word / PDF 文档的文本分析结果。"""
+    text = res["text"]
+    sts = U.text_stats(text)
+    c1, c2, c3, c4 = st.columns(4)
+    if res["fmt"] == "PDF":
+        c1.metric("页数", f"{res['pages']:,}")
+    else:
+        c1.metric("段落数", f"{res['paragraphs']:,}")
+    c2.metric("总字符数", f"{sts['总字符数']:,}")
+    c3.metric("中文字符数", f"{sts['中文字符数']:,}")
+    c4.metric("非空行数", f"{sts['非空行数']:,}")
+
+    with st.expander("文本基础统计明细"):
+        st.dataframe(
+            pd.DataFrame(list(sts.items()), columns=["指标", "数值"]),
+            width="stretch", hide_index=True,
+        )
+
+    st.subheader("高频词 Top 20")
+    words = U.top_words(text, 20)
+    if not words.empty:
+        fig = px.bar(
+            words.sort_values("出现次数"),
+            x="出现次数", y="词语", orientation="h",
+            color="出现次数", color_continuous_scale=COLOR_SCALE, text="出现次数",
+        )
+        fig.update_traces(textposition="outside")
+        fig.update_layout(xaxis_title="出现次数", yaxis_title="", coloraxis_showscale=False)
+        st.plotly_chart(apply_chart_style(fig, 480, margin=dict(t=20, l=80, r=40, b=30)), width="stretch")
+        st.dataframe(words, width="stretch", hide_index=True)
+    else:
+        st.info("未提取到有效词语，请检查文档是否包含可选中文本（扫描版 PDF 需先 OCR）。")
+
+    if res["tables"]:
+        st.subheader(f"文档内表格（共 {len(res['tables'])} 张）")
+        for i, t in enumerate(res["tables"], 1):
+            st.markdown(f"**表格 {i}**")
+            st.dataframe(t.head(50), width="stretch", hide_index=True)
+
+    with st.expander("提取文本预览（前 3000 字）"):
+        st.text(text[:3000] if text else "（未提取到文本）")
+
+    st.subheader("导出文档分析结果")
+    e1, e2, e3 = st.columns(3)
+    with e1:
+        st.download_button(
+            "⬇ 提取文本（TXT）",
+            data=text.encode("utf-8-sig"),
+            file_name=f"{Path(res['filename']).stem}_text.txt",
+            mime="text/plain",
+        )
+    with e2:
+        st.download_button(
+            "⬇ 高频词统计（CSV）",
+            data=words.to_csv(index=False, encoding="utf-8-sig"),
+            file_name=f"{Path(res['filename']).stem}_words.csv",
+            mime="text/csv",
+        )
+    with e3:
+        st.download_button(
+            "⬇ 分析报告（Excel）",
+            data=U.build_excel_report(None, text, res["filename"]),
+            file_name=f"{Path(res['filename']).stem}_analysis.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+
+def render_upload_page():
+    """「自定义上传数据」模式主页面。"""
+    st.markdown(
+        """
+        <div class="dash-banner">
+            <div class="dash-banner-title">📁 自定义数据上传分析</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.caption("支持 Excel（.xlsx/.xls）、CSV、Word（.docx）、PDF，单文件最大 50MB；仅在本地浏览器会话中解析，不上传至服务器。")
+
+    uploaded = st.file_uploader(
+        "上传要分析的文件",
+        type=["xlsx", "xls", "csv", "docx", "pdf"],
+        key="custom_upload",
+        help="Excel / CSV 自动生成字段质量、描述统计、分布与相关性分析；Word / PDF 自动提取文本并统计高频词。",
+    )
+    if uploaded is None:
+        st.info("请在上方选择文件，上传后即可自动生成分析报告。")
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown(
+                '<div class="insight-card"><div class="insight-title">📈 表格数据（Excel / CSV）</div>'
+                '<div class="insight-desc">字段类型推断、缺失率与重复行检测、逐列质量报告、数值列描述统计、'
+                '单列分布图、数值相关性热力图，支持导出 CSV 与多 Sheet Excel 报告。</div></div>',
+                unsafe_allow_html=True,
+            )
+        with c2:
+            st.markdown(
+                '<div class="insight-card"><div class="insight-title">📄 文档数据（Word / PDF）</div>'
+                '<div class="insight-desc">提取段落与表格文本，统计页数/段落数、字符数、中英文词数，'
+                '生成中文/英文高频词 Top20 图表，支持导出 TXT、词频 CSV 与 Excel 报告。</div></div>',
+                unsafe_allow_html=True,
+            )
+        return
+
+    file_bytes = uploaded.getvalue()
+    sheet_name = None
+    if Path(uploaded.name).suffix.lower() in (".xlsx", ".xls"):
+        try:
+            xls = pd.ExcelFile(io.BytesIO(file_bytes))
+            if len(xls.sheet_names) > 1:
+                sheet_name = st.selectbox("选择工作表", xls.sheet_names, key="upload_sheet")
+        except Exception:  # noqa: BLE001 - 解析错误由 parse_upload 统一提示
+            pass
+
+    with st.spinner("正在解析并分析文件..."):
+        res = U.parse_upload(file_bytes, uploaded.name, sheet_name)
+
+    if res["error"]:
+        st.error(res["error"])
+        return
+    st.caption(f"当前文件：{res['filename']}（{res['fmt']}）")
+    if res["kind"] == "table":
+        _render_table_upload(res)
+    else:
+        _render_document_upload(res)
+
+    st.markdown(
+        '<div class="dash-footer">自定义数据仅在本地会话中解析 · '
+        '如需切换回内置电商行为分析，请在左侧选择「内置电商行为数据」</div>',
+        unsafe_allow_html=True,
+    )
+
+
 @st.cache_data(show_spinner="正在加载并清洗真实电商行为数据...")
 def load_cleaned_data() -> tuple[pd.DataFrame, dict]:
     if not OUTPUT_PATH.exists():
@@ -111,13 +312,23 @@ def ensure_started():
         generate(save=True)
 
 
+# ---------------- 侧边栏顶部：分析模式切换 ----------------
+st.sidebar.title("📊 电商用户行为分析")
+analysis_mode = st.sidebar.radio(
+    "分析模式",
+    ["内置电商行为数据", "自定义上传数据"],
+    key="analysis_mode",
+)
+st.sidebar.divider()
+
+if analysis_mode == "自定义上传数据":
+    render_upload_page()
+    st.stop()
+
 ensure_started()
 df, quality_report = load_cleaned_data()
 
 # ---------------- 侧边栏 ----------------
-st.sidebar.title("📊 电商用户行为分析")
-st.sidebar.divider()
-
 st.sidebar.subheader("筛选条件")
 categories = sorted(df["category"].dropna().unique().tolist())
 min_date, max_date = df["event_time"].min().date(), df["event_time"].max().date()
@@ -529,6 +740,7 @@ with tab6:
 # ---------------- 页脚（U3） ----------------
 st.markdown(
     '<div class="dash-footer">数据来源：Kaggle 公开电商行为数据集（2019-Oct 抽样 50 万条） · '
-    '指标口径与计算方法见「⑥ 数据说明与导出」</div>',
+    '指标口径与计算方法见「⑥ 数据说明与导出」 · '
+    '如需分析自己的 Excel / Word / PDF 数据，请在左侧切换「自定义上传数据」模式</div>',
     unsafe_allow_html=True,
 )
