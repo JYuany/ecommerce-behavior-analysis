@@ -292,7 +292,7 @@ def render_upload_page():
         _render_document_upload(res)
 
     st.markdown(
-        '<div class="dash-footer">自定义数据仅在本地会话中解析 · '
+        '<div class="dash-footer">'
         '如需切换回内置电商行为分析，请在左侧选择「内置电商行为数据」</div>',
         unsafe_allow_html=True,
     )

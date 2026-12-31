@@ -227,6 +227,7 @@ def column_distribution(df: pd.DataFrame, col: str, top_n: int = 15) -> pd.DataF
             bins = pd.cut(s, bins=min(20, max(5, int(s.nunique() ** 0.5))), duplicates="drop")
             out = bins.value_counts().sort_index().reset_index()
             out.columns = ["区间", "数量"]
+            out["区间"] = out["区间"].astype(str)
             return out
         except Exception:  # noqa: BLE001
             return pd.DataFrame()
