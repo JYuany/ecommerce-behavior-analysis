@@ -242,7 +242,7 @@ def render_upload_page():
         """,
         unsafe_allow_html=True,
     )
-    st.caption("支持 Excel（.xlsx/.xls）、CSV、Word（.docx）、PDF，单文件最大 50MB；仅在本地浏览器会话中解析，不上传至服务器。")
+    st.caption("支持 Excel（.xlsx/.xls）、CSV、Word（.docx）、PDF，单文件最大 50MB。")
 
     uploaded = st.file_uploader(
         "上传要分析的文件",
